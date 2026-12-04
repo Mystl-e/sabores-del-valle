@@ -4,7 +4,7 @@ from django.db import transaction
 
 from catering.models import ServicioCatering, TipoMenu
 from usuarios.models import Perfil
-from django.contrib.auth.models import Permission
+from django.contrib.auth.models import Group, Permission
 
 TIPOS_MENU = [
     {
@@ -133,6 +133,12 @@ USUARIOS = [
     },
 ]
 
+NOMBRE_GRUPO_COORDINADORES = 'Coordinadores de eventos'
+PERMISOS_COORDINADORES = [
+    'view_tipomenu', 'add_tipomenu', 'change_tipomenu',
+    'view_serviciocatering', 'add_serviciocatering', 'change_serviciocatering',
+]
+
 
 class Command(BaseCommand):
     help = 'Carga tipos de menú, servicios de catering y usuarios de prueba (admin, coordinador y cliente).'
@@ -187,12 +193,16 @@ class Command(BaseCommand):
             Perfil.objects.update_or_create(usuario=usuario, defaults=datos_perfil)
             self._informar('Usuario', usuario, creado)
             
-        # El coordinador (staff sin superusuario) recibe permisos sobre los modelos de catering
+        # --- Grupo con permisos limitados para el coordinador (staff sin superusuario) ---
+        # Puede ver, crear y editar tipos de menú y servicios, pero NO eliminarlos.
+        grupo, _ = Group.objects.get_or_create(name=NOMBRE_GRUPO_COORDINADORES)
+        grupo.permissions.set(Permission.objects.filter(codename__in=PERMISOS_COORDINADORES))
         coordinador = User.objects.get(username='coordinador')
-        coordinador.user_permissions.set(
-            Permission.objects.filter(content_type__app_label='catering')
+        coordinador.user_permissions.clear()  # los permisos vienen solo del grupo
+        coordinador.groups.set([grupo])
+        self.stdout.write(
+            f'  Grupo "{grupo.name}" con {grupo.permissions.count()} permisos asignado a: coordinador'
         )
-        self.stdout.write('  Permisos de catering asignados a: coordinador')
                     
         # Usuarios creados antes de existir el modelo Perfil 
         for usuario in User.objects.filter(perfil__isnull=True):

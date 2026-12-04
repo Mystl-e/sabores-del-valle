@@ -1,0 +1,14 @@
+{% extends "admin/index.html" %}
+
+{# Mensaje de bienvenida sobre la lista de modelos del panel #}
+{% block content %}
+<div class="module" style="padding: 12px 16px; margin-bottom: 20px;">
+    <h2 style="margin: 0 0 6px;">Bienvenido/a, {% firstof user.get_short_name user.get_username %}</h2>
+    <p style="margin: 0;">
+        Desde este panel puedes administrar los tipos de menú, los servicios de catering y los usuarios
+        de <strong>Sabores del Valle Banquetería</strong>.
+        {% if not user.is_superuser %}Tu cuenta tiene permisos limitados según tu grupo.{% endif %}
+    </p>
+</div>
+{{ block.super }}
+{% endblock %}
