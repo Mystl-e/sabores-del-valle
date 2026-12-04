@@ -32,6 +32,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'rest_framework',
     'catering',
     'usuarios',
 ]
@@ -138,3 +139,15 @@ MESSAGE_TAGS = {
 # Autenticación
 LOGIN_URL = 'usuarios:login'
 LOGIN_REDIRECT_URL = 'catering:catalogo'
+
+# Django REST Framework
+REST_FRAMEWORK = {
+    'DEFAULT_RENDERER_CLASSES': [
+        'rest_framework.renderers.JSONRenderer',          # salida JSON
+        'rest_framework.renderers.BrowsableAPIRenderer',  # interfaz web de DRF para probar
+    ],
+    # Abierto por ahora: la pauta pide agregar IsAuthenticated durante la revisión en clases
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.AllowAny',
+    ],
+}
