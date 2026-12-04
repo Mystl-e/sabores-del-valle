@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'rest_framework_simplejwt',
     'catering',
     'usuarios',
 ]
@@ -146,8 +147,23 @@ REST_FRAMEWORK = {
         'rest_framework.renderers.JSONRenderer',          # salida JSON
         'rest_framework.renderers.BrowsableAPIRenderer',  # interfaz web de DRF para probar
     ],
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        # JWT: header "Authorization: Bearer <access_token>" (Postman y front)
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        # Sesión de Django: permite usar la interfaz web de DRF iniciando sesión
+        'rest_framework.authentication.SessionAuthentication',
+    ],
     # Abierto por ahora: la pauta pide agregar IsAuthenticated durante la revisión en clases
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.AllowAny',
     ],
+}
+
+# JSON Web Token (djangorestframework-simplejwt)
+from datetime import timedelta
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
+    'AUTH_HEADER_TYPES': ('Bearer',),
 }

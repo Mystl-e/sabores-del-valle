@@ -11,16 +11,20 @@ Endpoints:
     PATCH  /api/servicios/<id>/       -> actualización parcial   (Update)
     DELETE /api/servicios/<id>/       -> elimina el servicio     (Delete)
 
-NOTA: por indicación de la pauta, las vistas aún NO llevan @permission_classes([IsAuthenticated]).
-Se agregará durante la revisión en clases.
+Autenticación JWT:
+    POST   /api/token/                -> entrega access y refresh token (usuario + contraseña)
+    POST   /api/token/refresh/        -> entrega un access token nuevo usando el refresh
+
 """
 from django.db.models import Q
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes  # noqa: F401
+from rest_framework.permissions import IsAuthenticated  # noqa: F401
 from rest_framework.response import Response
 from rest_framework.reverse import reverse
 
 from .models import ServicioCatering, TipoMenu
+from .permissions import PermisoServicioCatering  # noqa: F401
 from .serializers import ServicioCateringSerializer, TipoMenuSerializer
 from .utils import normalizar
 
@@ -43,6 +47,8 @@ def tipo_menu_lista(request):
 
 
 @api_view(['GET', 'POST'])
+# @permission_classes([IsAuthenticated])                            # solo autenticación
+# @permission_classes([IsAuthenticated, PermisoServicioCatering])   # autenticación + permisos del grupo
 def servicio_lista(request):
     """
     GET  -> lista de servicios. Filtros opcionales: ?q=texto  ?tipo=<id>  ?activo=true|false
@@ -77,6 +83,8 @@ def servicio_lista(request):
 
 
 @api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+# @permission_classes([IsAuthenticated])                            # solo autenticación
+# @permission_classes([IsAuthenticated, PermisoServicioCatering])   # autenticación + permisos del grupo
 def servicio_detalle(request, pk):
     """GET detalle · PUT actualización completa · PATCH parcial · DELETE eliminación."""
     try:

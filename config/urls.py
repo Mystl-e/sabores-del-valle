@@ -6,6 +6,7 @@ from django.urls import include, path
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('catering.api_urls')),
+    path('api-auth/', include('rest_framework.urls')),  # login/logout de la interfaz web de DRF
     path('cuentas/', include('usuarios.urls')),
     path('', include('catering.urls')),
 ]
