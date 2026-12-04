@@ -1,6 +1,9 @@
 # Sabores del Valle Banquetería
 
-Plataforma web de catering y banquetería desarrollada con **Django** para la **Evaluación Sumativa N° 3 de Programación Back End (TI3041)** de INACAP. Incluye un catálogo público de servicios, un cotizador de eventos en sesión (`request.session`) y un panel operativo protegido para el personal.
+Plataforma web de catering y banquetería desarrollada con **Django** para la asignatura **Programación Back End (TI3041)** de INACAP.
+
+- **Evaluación Sumativa N° 3:** catálogo público de servicios, cotizador de eventos en sesión (`request.session`) y panel operativo protegido para el personal.
+- **Evaluación Sumativa N° 4:** API RESTful con **Django REST Framework**, autenticación **JWT**, grupo de usuarios con permisos limitados y un **front HTML/JavaScript** que consume la API. Ver la sección [API REST y JWT](#api-rest-y-jwt-evaluación-sumativa-n-4).
 
 ## Ficha de registro
 
@@ -21,6 +24,8 @@ Plataforma web de catering y banquetería desarrollada con **Django** para la **
 - Django 6.1.3
 - Pillow 13.0.0 (manejo de imágenes)
 - python-dotenv 1.2.4 (variables de entorno)
+- Django REST Framework 3.18.3 (API REST)
+- djangorestframework-simplejwt 5.5.1 (autenticación JWT)
 - SQLite (base de datos de desarrollo)
 - Bootstrap 5.3 y Bootstrap Icons (por CDN)
 
@@ -50,7 +55,7 @@ python -m venv .venv
 **3. Instalar dependencias**
 
 ```powershell
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 **4. Configurar variables de entorno**
@@ -71,7 +76,7 @@ python manage.py migrate
 python manage.py poblar_datos
 ```
 
-El comando `poblar_datos` carga 5 tipos de menú, 10 servicios de catering y 3 usuarios de prueba. Es idempotente: se puede ejecutar varias veces sin duplicar registros. Con `python manage.py poblar_datos --reset` se borra y recarga el catálogo.
+El comando `poblar_datos` carga 5 tipos de menú, 10 servicios de catering, 3 usuarios de prueba y el grupo **Coordinadores de eventos** con permisos limitados. Es idempotente: se puede ejecutar varias veces sin duplicar registros. Con `python manage.py poblar_datos --reset` se borra y recarga el catálogo.
 
 **6. Ejecutar el servidor**
 
@@ -88,7 +93,7 @@ Abrir http://127.0.0.1:8000/
 | Usuario | Contraseña | Tipo | Acceso |
 |---|---|---|---|
 | `admin` | `Admin.2026` | Superusuario (rol Administrador) | Todo el sitio, Gestión y Django Admin |
-| `coordinador` | `Coord.2026` | Staff (rol Coordinador de eventos) | Gestión (CRUD) y Django Admin con permisos de staff |
+| `coordinador` | `Coord.2026` | Staff **sin** superusuario, grupo **Coordinadores de eventos** | Gestión y Django Admin: puede ver, crear y editar tipos de menú y servicios, pero **no eliminar** |
 | `cliente` | `Cliente.2026` | Usuario estándar (rol Cliente) | Catálogo, cotizador y confirmación de solicitudes |
 
 ---
@@ -103,64 +108,80 @@ Abrir http://127.0.0.1:8000/
 | `/cotizacion/comprobante/` | Comprobante de la última solicitud | Usuario autenticado |
 | `/cuentas/registro/` · `/cuentas/login/` · `/cuentas/perfil/` | Registro, inicio de sesión y perfil | Público / autenticado |
 | `/gestion/` | Backoffice: listado, crear, editar, baja lógica y reactivar | Solo staff |
-| `/admin/` | Django Admin personalizado | Solo staff |
+| `/admin/` | Django Admin personalizado (es-ES, con bienvenida propia) | Solo staff |
+| `/api/` | API REST (raíz navegable de Django REST Framework) | Ver sección API |
+| `/api/token/` · `/api/token/refresh/` | Obtención y renovación de tokens JWT | Público (requiere credenciales) |
+| `/front/` | Front HTML/JS que consume la API con JWT | Público (login JWT dentro de la página) |
 
 ---
 
-## Funcionalidades por criterio de evaluación
+### Autenticación JWT
 
-### Criterio 2.1.1 — Configuración, entorno y capa de datos
-- Entorno virtual `.venv`, `requirements.txt` con versiones fijadas y `.gitignore` que excluye `.venv`, `__pycache__`, `.env`, `db.sqlite3` y `media/`.
-- Variables sensibles (`SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`) en `.env` con python-dotenv; plantilla en `.env.example`.
-- **`TipoMenu`** (entidad de contexto): nombre único, descripción y vigencia.
-- **`ServicioCatering`** (entidad principal):
-  - `tipo_menu`: `ForeignKey` con `on_delete=models.PROTECT`.
-  - `codigo` único (formato `CAT-001`) y `slug` generado automáticamente para las URL.
-  - `precio_por_persona`, `minimo_invitados` y `maximo_invitados` con `MinValueValidator`.
-  - `estado` con opciones cerradas (`TextChoices`): Disponible, Temporada agotada, Suspendido.
-  - `imagen` (`ImageField`) y `activo` para la baja lógica.
-  - `clean()` valida que el máximo de invitados no sea menor al mínimo.
-- **`Perfil`** (app `usuarios`): relación 1 a 1 con `User`, con RUT (validación de dígito verificador módulo 11), teléfono y rol institucional. Se crea automáticamente con una señal `post_save`.
-- Comando personalizado `poblar_datos`.
+1. Obtener el token:
 
-### Criterio 2.1.2 — Django Admin a medida
-- `site_header`, `site_title` e `index_title` con la identidad de Sabores del Valle.
-- `ServicioCateringAdmin` registrado con `@admin.register`: `list_display`, `list_filter` (tipo de menú, estado, vigencia), `search_fields`, `list_editable` (precio, estado, vigencia) y `fieldsets` en 5 secciones.
-- Extras: `list_select_related`, vista previa de imagen, acciones masivas de baja lógica y reactivación, conteo de servicios por tipo de menú con `annotate(Count)` e inline de perfil en el admin de usuarios.
+```powershell
+$r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/token/ -ContentType 'application/json' -Body '{"username":"admin","password":"Admin.2026"}'
+$h = @{ Authorization = "Bearer $($r.access)" }
+```
 
-### Criterio 2.1.3 — CRUD en el frontend
-- **C:** `ServicioCateringForm` (ModelForm) con Bootstrap 5, `enctype="multipart/form-data"`, `request.FILES` y validaciones `clean_codigo()` (formato y unicidad), `clean_precio_por_persona()`, `clean_minimo_invitados()`, `clean_maximo_invitados()`, `clean_imagen()` (máx. 2 MB) y `clean()` cruzado.
-- **R:** catálogo con Bootstrap Cards, búsqueda multi-campo con objetos `Q` (nombre, código y descripción, insensible a tildes), filtro por tipo de menú, ordenamiento y `Paginator`. Detalle por `slug`.
-- **U:** edición con formulario precargado (`instance=servicio`).
-- **D:** baja lógica (`activo=False`) con pantalla de confirmación previa y opción de reactivar.
+2. Consumir la API con el header `Authorization: Bearer <access>`:
 
-### Criterio 2.1.4 — Sesiones, seguridad e IA
-- **Cotizador en `request.session`:**
-  - Agregar servicios validando disponibilidad y cupo (mínimo/máximo de invitados).
-  - Modificar la cantidad de invitados, eliminar servicios individuales y vaciar la cotización.
-  - Desglose: subtotal + 10% servicio de garzones = neto; IVA 19% sobre el neto; total final (redondeo a pesos con `Decimal`).
-  - Context processor `catering.context_processors.cotizacion` que muestra el contador en el navbar.
-  - Confirmación que genera un comprobante con folio (`SV-AAAAMMDD-XXXX`) y vacía la sesión.
-- **Autenticación:** registro (usuario + perfil), login, logout por POST y vista de perfil.
-- **Control de acceso:** vistas de gestión con `@login_required` y `@user_passes_test(es_staff)`; un usuario sin permisos recibe una página 403 propia.
-- **CSRF:** `{% csrf_token %}` en todos los formularios POST.
+```powershell
+(Invoke-RestMethod -Uri http://127.0.0.1:8000/api/servicios/ -Headers $h) | Select-Object id, codigo, nombre -First 3
+```
 
-### Transversal — Interfaz y control de versiones
-- Plantilla maestra `base.html` con navbar responsivo, Django Messages Framework y diseño responsivo con Bootstrap 5.
-- Historial de commits descriptivos por cada etapa del desarrollo.
+- El `access` token dura **30 minutos** y el `refresh` **1 día** (`SIMPLE_JWT` en `config/settings.py`).
+- Por indicación de la pauta (punto 4.2), las vistas de servicios **no** llevan aún el decorador de permisos. En `catering/api_views.py`, debajo de `@api_view`, quedan dos líneas comentadas para activarlo durante la revisión:
 
----
+```python
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])                            # solo autenticación
+# @permission_classes([IsAuthenticated, PermisoServicioCatering])   # autenticación + permisos del grupo
+def servicio_lista(request):
+```
 
-## Reglas de negocio del cotizador
+Con el decorador activo, una solicitud sin token responde **401 Unauthorized**:
 
-| Regla | Detalle |
-|---|---|
-| Disponibilidad | Solo se cotizan servicios vigentes y en estado Disponible |
-| Cupo | Los invitados deben estar entre el mínimo y el máximo del servicio |
-| Precios | La sesión guarda solo el id del servicio y los invitados; los precios se leen siempre desde la base de datos |
-| Servicio de garzones | 10% sobre el subtotal (forma parte del precio del servicio, afecto a IVA) |
-| IVA | 19% sobre el neto (subtotal + servicio) |
-| Servicios dados de baja | Si un servicio deja de estar disponible mientras está en la cotización, se quita automáticamente y se avisa al usuario |
+```powershell
+curl.exe -i http://127.0.0.1:8000/api/servicios/
+```
+
+### Restricción por grupo en la API
+
+`catering/permissions.py` define `PermisoServicioCatering`, que traduce cada verbo HTTP al permiso de Django correspondiente (`POST` → `add`, `PUT`/`PATCH` → `change`, `DELETE` → `delete`). Con `@permission_classes([IsAuthenticated, PermisoServicioCatering])`:
+
+| Usuario | GET | POST | PUT / PATCH | DELETE |
+|---|---|---|---|---|
+| Sin token | 401 | 401 | 401 | 401 |
+| `cliente` (sin grupo) | 200 | 403 | 403 | 403 |
+| `coordinador` (Coordinadores de eventos) | 200 | 201 | 200 | **403** |
+| `admin` (superusuario) | 200 | 201 | 200 | 204 |
+
+### Pruebas con Postman
+
+Importar `docs/postman/SaboresDelValle_API.postman_collection.json` (Postman → **Import**). La colección:
+
+- Usa la variable `{{baseUrl}}` = `http://127.0.0.1:8000`.
+- **"1. Token (admin)"** guarda automáticamente el token en `{{access}}`; los demás requests lo envían como `Bearer {{access}}`. "1b. Token (coordinador)" permite probar la restricción del grupo.
+- **"GET tipos de menú"** guarda un id válido en `{{tipoMenuId}}` y **"POST crear servicio"** guarda el id creado en `{{servicioId}}`, que usan `GET detalle`, `PUT`, `PATCH` y `DELETE`.
+- La carpeta **"Pruebas de seguridad"** incluye una solicitud sin token (401 con el decorador activo) y una con datos inválidos (400).
+
+Orden sugerido: Token (admin) → GET tipos de menú → GET listar → POST crear → GET detalle → PUT → PATCH → DELETE.
+
+### Interfaz web de Django REST Framework
+
+Con el servidor corriendo, http://127.0.0.1:8000/api/servicios/ muestra la API navegable de DRF, que permite probar GET, POST, PUT, PATCH y DELETE desde el navegador (botón **Log in** arriba a la derecha para autenticarse con la sesión de Django).
+
+### Front que consume la API
+
+http://127.0.0.1:8000/front/ es una página HTML + JavaScript independiente de las plantillas del sitio:
+
+1. Inicia sesión con `POST /api/token/` y guarda los tokens en `sessionStorage`.
+2. Lista los servicios con `GET /api/servicios/` enviando `Authorization: Bearer <access>`.
+3. Crea servicios con `POST /api/servicios/` (muestra los errores 400 del serializador).
+4. Elimina con `DELETE /api/servicios/<id>/` previa confirmación.
+5. Si el `access` vence (401), lo renueva con `POST /api/token/refresh/` y reintenta.
+6. Muestra un registro de cada petición con su código HTTP.
 
 ---
 
@@ -214,11 +235,15 @@ sabores-del-valle/
 │   ├── management/commands/poblar_datos.py
 │   ├── templatetags/formato.py          # filtros |clp y |color_estado
 │   ├── admin.py
+│   ├── api_urls.py                      # rutas de la API y de JWT
+│   ├── api_views.py                     # vistas @api_view (CRUD en JSON)
 │   ├── context_processors.py            # contador de la cotización
 │   ├── cotizacion.py                    # lógica de la colección en sesión
 │   ├── forms.py                         # ServicioCateringForm
 │   ├── mixins.py                        # BootstrapFormMixin
 │   ├── models.py                        # TipoMenu y ServicioCatering
+│   ├── permissions.py                   # PermisoServicioCatering (restricción por grupo)
+│   ├── serializers.py                   # serializadores DRF
 │   ├── utils.py                         # normalizar()
 │   ├── views.py                         # catálogo y detalle
 │   ├── views_cotizacion.py
@@ -227,6 +252,9 @@ sabores-del-valle/
 │   ├── admin.py · forms.py · models.py · validators.py · views.py · urls.py
 ├── config/                    # settings.py y urls.py del proyecto
 ├── templates/                 # base.html, 403.html y plantillas por app
+│   ├── admin/                           # bienvenida personalizada del admin
+│   └── front/index.html                 # front que consume la API con JWT
+├── docs/postman/                        # colección de Postman de la API
 ├── static/css/estilos.css
 ├── media/                     # imágenes subidas (no se versiona)
 ├── .env.example
