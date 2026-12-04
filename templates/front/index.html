@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Front API | Sabores del Valle</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <style>
+        .bg-vino { background-color: #6d1a36; }
+        .btn-vino { background-color: #6d1a36; border-color: #6d1a36; color: #fff; }
+        .btn-vino:hover { background-color: #521328; color: #fff; }
+        #registro { max-height: 260px; overflow-y: auto; font-size: .85rem; }
+    </style>
+</head>
+<body class="bg-light">
+<!--
+    Front End independiente: HTML + JavaScript (fetch) que consume la API REST de Sabores del Valle.
+    No usa plantillas de Django ni la sesión del sitio: se autentica SOLO con JWT
+    (header Authorization: Bearer <access_token>).
+
+    Verbos HTTP consumidos:
+        POST   /api/token/            -> login (obtiene access y refresh)
+        POST   /api/token/refresh/    -> renueva el access token cuando vence
+        GET    /api/tipos-menu/       -> carga la lista desplegable
+        GET    /api/servicios/        -> listado
+        POST   /api/servicios/        -> crear servicio
+        DELETE /api/servicios/<id>/   -> eliminar servicio
+-->
+
+<nav class="navbar navbar-dark bg-vino">
+    <div class="container">
+        <span class="navbar-brand"><i class="bi bi-plug"></i> Sabores del Valle · Front API</span>
+        <div id="zona-usuario" class="text-white small d-none">
+            <i class="bi bi-person-circle"></i> <span id="usuario-actual"></span>
+            <button id="btn-salir" class="btn btn-sm btn-outline-light ms-2">Cerrar sesión</button>
+        </div>
+    </div>
+</nav>
+
+<main class="container py-4">
+    <div id="alerta" class="alert d-none" role="alert"></div>
+
+    <!-- 1. Login JWT -->
+    <section id="seccion-login" class="row justify-content-center">
+        <div class="col-12 col-md-6 col-lg-4">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h1 class="h5 mb-3"><i class="bi bi-key"></i> Iniciar sesión (JWT)</h1>
+                    <form id="form-login">
+                        <div class="mb-2">
+                            <label for="login-usuario" class="form-label">Usuario</label>
+                            <input id="login-usuario" class="form-control" required autocomplete="username">
+                        </div>
+                        <div class="mb-3">
+                            <label for="login-clave" class="form-label">Contraseña</label>
+                            <input id="login-clave" type="password" class="form-control" required autocomplete="current-password">
+                        </div>
+                        <button class="btn btn-vino w-100">Obtener token</button>
+                    </form>
+                    <p class="small text-muted mt-3 mb-0">Pruebe con <code>admin</code>, <code>coordinador</code> o <code>cliente</code>.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 2. Gestión vía API (visible después del login) -->
+    <section id="seccion-app" class="d-none">
+        <div class="row g-4">
+            <div class="col-12 col-lg-8">
+                <div class="card shadow-sm">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <span><span class="badge text-bg-success">GET</span> Servicios</span>
+                        <button id="btn-recargar" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-clockwise"></i> Recargar</button>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>ID</th><th>Código</th><th>Nombre</th><th class="d-none d-md-table-cell">Tipo</th><th class="text-end">Precio p/p</th><th>Estado</th><th></th></tr>
+                            </thead>
+                            <tbody id="tabla-servicios"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-lg-4">
+                <div class="card shadow-sm mb-4">
+                    <div class="card-header"><span class="badge text-bg-primary">POST</span> Nuevo servicio</div>
+                    <div class="card-body">
+                        <form id="form-crear" novalidate>
+                            <div class="mb-2"><label class="form-label small" for="c-codigo">Código</label>
+                                <input id="c-codigo" class="form-control form-control-sm" placeholder="CAT-011" required></div>
+                            <div class="mb-2"><label class="form-label small" for="c-nombre">Nombre</label>
+                                <input id="c-nombre" class="form-control form-control-sm" required></div>
+                            <div class="mb-2"><label class="form-label small" for="c-descripcion">Descripción</label>
+                                <textarea id="c-descripcion" class="form-control form-control-sm" rows="2" required></textarea></div>
+                            <div class="mb-2"><label class="form-label small" for="c-tipo">Tipo de menú</label>
+                                <select id="c-tipo" class="form-select form-select-sm" required></select></div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-4"><label class="form-label small" for="c-precio">Precio</label>
+                                    <input id="c-precio" type="number" min="1" class="form-control form-control-sm" required></div>
+                                <div class="col-4"><label class="form-label small" for="c-min">Mín.</label>
+                                    <input id="c-min" type="number" min="1" value="10" class="form-control form-control-sm" required></div>
+                                <div class="col-4"><label class="form-label small" for="c-max">Máx.</label>
+                                    <input id="c-max" type="number" min="1" value="200" class="form-control form-control-sm" required></div>
+                            </div>
+                            <button class="btn btn-vino btn-sm w-100"><i class="bi bi-send"></i> Crear (POST)</button>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="card shadow-sm">
+                    <div class="card-header"><i class="bi bi-terminal"></i> Registro de peticiones</div>
+                    <ul id="registro" class="list-group list-group-flush"></ul>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+
+<script>
+const API = '/api';
+const CLAVE_SESION = 'sdv_jwt';
+
+// ---------- Tokens (sessionStorage; si el navegador lo bloquea, queda en memoria) ----------
+let tokens = null;
+try { tokens = JSON.parse(sessionStorage.getItem(CLAVE_SESION)); } catch (e) { tokens = null; }
+
+function guardarTokens(t) {
+    tokens = t;
+    try {
+        if (t) sessionStorage.setItem(CLAVE_SESION, JSON.stringify(t));
+        else sessionStorage.removeItem(CLAVE_SESION);
+    } catch (e) { /* sin almacenamiento: se mantiene en memoria */ }
+}
+
+// ---------- Utilidades de interfaz ----------
+const $ = (id) => document.getElementById(id);
+const clp = (n) => '$' + Number(n).toLocaleString('es-CL');
+
+function mostrarAlerta(texto, tipo = 'success') {
+    const a = $('alerta');
+    a.className = `alert alert-${tipo}`;
+    a.textContent = texto;
+}
+
+function registrar(metodo, url, estado) {
+    const li = document.createElement('li');
+    li.className = 'list-group-item d-flex justify-content-between';
+    const izq = document.createElement('span');
+    izq.textContent = `${metodo} ${url}`;
+    const der = document.createElement('span');
+    der.className = 'badge ' + (estado < 300 ? 'text-bg-success' : estado < 500 ? 'text-bg-warning' : 'text-bg-danger');
+    der.textContent = estado;
+    li.append(izq, der);
+    $('registro').prepend(li);
+}
+
+function errorTexto(datos) {
+    if (!datos || typeof datos !== 'object') return 'Error desconocido.';
+    if (datos.detail) return datos.detail;
+    return Object.entries(datos).map(([campo, msgs]) => `${campo}: ${[].concat(msgs).join(' ')}`).join(' | ');
+}
+
+// ---------- Cliente HTTP con JWT ----------
+async function renovarToken() {
+    if (!tokens?.refresh) return false;
+    const r = await fetch(`${API}/token/refresh/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh: tokens.refresh }),
+        credentials: 'omit',
+    });
+    registrar('POST', '/api/token/refresh/', r.status);
+    if (!r.ok) return false;
+    const datos = await r.json();
+    guardarTokens({ ...tokens, access: datos.access });
+    return true;
+}
+
+async function api(metodo, ruta, cuerpo = null, reintento = true) {
+    const opciones = {
+        method: metodo,
+        headers: { 'Accept': 'application/json' },
+        credentials: 'omit',  // no envía la cookie de sesión del sitio: solo JWT
+    };
+    if (tokens?.access) opciones.headers['Authorization'] = `Bearer ${tokens.access}`;
+    if (cuerpo) {
+        opciones.headers['Content-Type'] = 'application/json';
+        opciones.body = JSON.stringify(cuerpo);
+    }
+
+    const r = await fetch(API + ruta, opciones);
+    registrar(metodo, '/api' + ruta, r.status);
+
+    // Access token vencido: se renueva una vez con el refresh token y se reintenta
+    if (r.status === 401 && reintento && await renovarToken()) {
+        return api(metodo, ruta, cuerpo, false);
+    }
+    const datos = r.status === 204 ? null : await r.json().catch(() => null);
+    return { ok: r.ok, estado: r.status, datos };
+}
+
+// ---------- Login / logout ----------
+$('form-login').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const usuario = $('login-usuario').value.trim();
+    const r = await fetch(`${API}/token/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: usuario, password: $('login-clave').value }),
+        credentials: 'omit',
+    });
+    registrar('POST', '/api/token/', r.status);
+    const datos = await r.json().catch(() => null);
+    if (!r.ok) {
+        mostrarAlerta(errorTexto(datos), 'danger');
+        return;
+    }
+    guardarTokens({ access: datos.access, refresh: datos.refresh, usuario });
+    $('form-login').reset();
+    mostrarAlerta(`Token JWT obtenido para "${usuario}".`);
+    iniciarApp();
+});
+
+$('btn-salir').addEventListener('click', () => {
+    guardarTokens(null);
+    mostrarAlerta('Sesión cerrada: el token se eliminó del navegador.', 'info');
+    $('seccion-app').classList.add('d-none');
+    $('zona-usuario').classList.add('d-none');
+    $('seccion-login').classList.remove('d-none');
+});
+
+// ---------- GET: tipos de menú y servicios ----------
+async function cargarTipos() {
+    const r = await api('GET', '/tipos-menu/');
+    const select = $('c-tipo');
+    select.innerHTML = '';
+    (r.ok ? r.datos : []).forEach((t) => select.add(new Option(t.nombre, t.id)));
+}
+
+async function cargarServicios() {
+    const r = await api('GET', '/servicios/');
+    const tbody = $('tabla-servicios');
+    tbody.innerHTML = '';
+    if (!r.ok) {
+        mostrarAlerta(`GET /api/servicios/ respondió ${r.estado}: ${errorTexto(r.datos)}`, 'danger');
+        return;
+    }
+    r.datos.forEach((s) => {
+        const tr = document.createElement('tr');
+        // textContent (no innerHTML) evita inyectar HTML con los datos que vienen de la API
+        [s.id, s.codigo, s.nombre, s.tipo_menu_nombre, clp(s.precio_por_persona), s.estado_display].forEach((valor, i) => {
+            const td = document.createElement('td');
+            td.textContent = valor;
+            if (i === 3) td.className = 'd-none d-md-table-cell';
+            if (i === 4) td.className = 'text-end';
+            tr.appendChild(td);
+        });
+        const tdAccion = document.createElement('td');
+        tdAccion.className = 'text-end';
+        const btn = document.createElement('button');
+        btn.className = 'btn btn-sm btn-outline-danger';
+        btn.title = 'Eliminar (DELETE)';
+        btn.innerHTML = '<i class="bi bi-trash"></i>';
+        btn.addEventListener('click', () => eliminarServicio(s));
+        tdAccion.appendChild(btn);
+        tr.appendChild(tdAccion);
+        tbody.appendChild(tr);
+    });
+}
+
+// ---------- POST: crear ----------
+$('form-crear').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cuerpo = {
+        codigo: $('c-codigo').value,
+        nombre: $('c-nombre').value,
+        descripcion: $('c-descripcion').value,
+        tipo_menu: Number($('c-tipo').value),
+        precio_por_persona: Number($('c-precio').value),
+        minimo_invitados: Number($('c-min').value),
+        maximo_invitados: Number($('c-max').value),
+    };
+    const r = await api('POST', '/servicios/', cuerpo);
+    if (r.ok) {
+        mostrarAlerta(`Servicio ${r.datos.codigo} creado (201 Created).`);
+        $('form-crear').reset();
+        cargarServicios();
+    } else {
+        mostrarAlerta(`POST respondió ${r.estado}: ${errorTexto(r.datos)}`, r.estado === 400 ? 'warning' : 'danger');
+    }
+});
+
+// ---------- DELETE: eliminar ----------
+async function eliminarServicio(servicio) {
+    if (!confirm(`¿Eliminar ${servicio.codigo} - ${servicio.nombre}?`)) return;
+    const r = await api('DELETE', `/servicios/${servicio.id}/`);
+    if (r.ok) {
+        mostrarAlerta(`Servicio ${servicio.codigo} eliminado (204 No Content).`);
+        cargarServicios();
+    } else {
+        mostrarAlerta(`DELETE respondió ${r.estado}: ${errorTexto(r.datos)}`, 'danger');
+    }
+}
+
+// ---------- Inicio ----------
+$('btn-recargar').addEventListener('click', cargarServicios);
+
+function iniciarApp() {
+    $('seccion-login').classList.add('d-none');
+    $('seccion-app').classList.remove('d-none');
+    $('zona-usuario').classList.remove('d-none');
+    $('usuario-actual').textContent = tokens.usuario || '';
+    cargarTipos();
+    cargarServicios();
+}
+
+if (tokens?.access) iniciarApp();
+</script>
+</body>
+</html>
